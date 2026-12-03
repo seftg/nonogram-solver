@@ -216,7 +216,7 @@ function probe(ctx, grid) {
     let changed = false;
     for (const cell of cand) {
       if (grid[cell] !== UNK) continue;
-      if (ctx.probes >= ctx.probeCap || ctx.work > ctx.workCap) return true;
+      if (ctx.probes >= ctx.probeCap || ctx.work > ctx.workCap || ctx.work > (ctx.probeWorkCap ?? Infinity)) return true;
       const boards = [];
       let contra = -1;
       for (let t = 0; t < 2; t++) {
@@ -376,6 +376,17 @@ function solvePuzzle(width, height, rowBlocks, colBlocks) {
   ctx.workCap = Math.min(instanceCap, globalWorkLeft);
   ctx.probeCap = 4000 + cells * 30;
   ctx.nodeCap = 2000 + cells * 10;
+  // Largest tier (over ~51x51): full probing there is a multi-million-work
+  // pass that fixes almost nothing (measured: 1-30 cells on 60-70 grids,
+  // versus full collapses at 50/side and below), and budgeted DFS has never
+  // finished one. Cap both so a hard draw cannot eat the set's time budget;
+  // the probing that does run is a prefix of the full pass, so every
+  // deduction it finds is kept. Smaller tiers keep the original budgets.
+  const big = cells > 2600;
+  if (big) {
+    ctx.probeWorkCap = 1600000;
+    ctx.nodeCap = Math.min(ctx.nodeCap, 3000);
+  }
   const root = new Int8Array(cells);
   let answer = null;
   let fallback = root;
@@ -387,7 +398,7 @@ function solvePuzzle(width, height, rowBlocks, colBlocks) {
         if (lineStats(ctx, root).total === 0) {
           if (verify(ctx, root)) answer = root;
         } else {
-          ctx.searchCap = Math.min(ctx.workCap, ctx.work + 1000000 + cells * 800);
+          ctx.searchCap = Math.min(ctx.workCap, ctx.work + (big ? 600000 : 1000000 + cells * 800));
           for (let variant = 0; variant < 4 && !answer; variant++) {
             const got = search(ctx, root.slice(), variant);
             if (got && verify(ctx, got)) answer = got;
